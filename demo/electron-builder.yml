@@ -5,9 +5,13 @@ directories:
   output: dist
   buildResources: assets
 
-#asarUnpack:
-#  - '**/.next/cache/**/*'
-asar: false
+asar: true
+# native code cannot run from inside the archive; electron-builder unpacks it by itself only for dependencies, not for
+# files that come in through `files` (the standalone `node_modules`)
+asarUnpack:
+  - '**/*.node'
+  - '**/node_modules/sharp/**'
+  - '**/node_modules/@img/**'
 
 files:
   - build

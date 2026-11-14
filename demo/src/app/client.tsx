@@ -61,7 +61,7 @@ export function Client({ server }) {
             <p>
                 <small>⬇️ Should be the same after reload (cached by Next.js)</small>
                 <br />
-                <Image src="https://picsum.photos/1000/420" width={500} height={210} alt="Remote Image" />
+                <Image src="https://placehold.co/1000x420.png" width={500} height={210} alt="Remote Image" />
             </p>
         </div>
     );

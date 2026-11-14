@@ -23,6 +23,7 @@ const { createInterceptor, localhostUrl } = createHandler({
     dir,
     protocol,
     debug: true,
+    experimental_cacheDir: true, // optional: ISR, fetch and image cache in `<userData>/next`, the app itself is read-only
     // ... and other Nex.js server options https://nextjs.org/docs/pages/building-your-application/configuring/custom-server
     turbo: true, // optional
 });

@@ -6,7 +6,8 @@ export default defineConfig({
      * bare import external, declarations from `isolatedDeclarations` (tsconfig.json).
      */
     pack: {
-        entry: ['src/index.ts'],
+        // the cache handler is loaded by Next.js by path, nothing imports it
+        entry: ['src/index.ts', 'src/cacheHandler.ts'],
         outDir: 'build',
         format: 'cjs',
         platform: 'node',

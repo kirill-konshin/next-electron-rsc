@@ -14,6 +14,7 @@ import { parse } from 'node:url';
 import resolve from 'resolve';
 
 import { createRequest } from './createRequest.ts';
+import { type PersistentCache, persistCache, resolveCacheDir } from './persistentCache.ts';
 import { ReadableServerResponse } from './readableServerResponse.ts';
 import { storeCookies } from './storeCookies.ts';
 
@@ -24,6 +25,31 @@ function isSameOrigin(url: string, origin: string): boolean {
     } catch {
         return false;
     }
+}
+
+/**
+ * The production config: the build's own, then what keeps Next.js from writing into `dir`, then `conf`.
+ *
+ * A packaged app is read-only (an asar archive, a signed bundle), so by default the ISR and fetch cache stays in memory
+ * (`experimental.isrFlushToDisk`) and images are served as they are (`images.unoptimized`): the image
+ * optimizer's cache folder is fixed to `<distDir>/cache/images`. `conf` overrides both.
+ *
+ * With `persistent` (`experimental_cacheDir`) the ISR and fetch cache goes through the given `cacheHandler`, and images
+ * are optimized when their cache was moved too.
+ */
+export function standaloneConfig(
+    config: NextConfig,
+    conf: NextServerOptions['conf'] = {},
+    persistent?: PersistentCache,
+): NextConfig {
+    const own = (conf ?? {}) as NextConfig;
+    return {
+        ...config,
+        ...(persistent && { cacheHandler: persistent.handler }),
+        ...own,
+        experimental: { ...config.experimental, isrFlushToDisk: !!persistent, ...own.experimental },
+        images: { ...config.images, unoptimized: !persistent?.images, ...own.images },
+    };
 }
 
 /**
@@ -38,11 +64,19 @@ export function createHandler({
     hostname = 'localhost',
     port = 3000,
     dir,
+    experimental_cacheDir,
     ...nextOptions
 }: Omit<NextServerOptions, 'conf'> & {
     conf?: NextServerOptions['conf'];
     protocol: Protocol;
     debug?: boolean;
+    /**
+     * Opt-in, experimental: keep the ISR and fetch cache and the optimized images on disk in this folder, outside the
+     * read-only app; `true` is `<userData>/next`. Without it the ISR and fetch cache is in memory and images are served
+     * as they are. Prerendered pages of the build are not read from the packaged app: they render once on first request.
+     * The image cache relies on a Next.js internal, and falls back to serving images as they are with a warning.
+     */
+    experimental_cacheDir?: string | true;
 }): {
     localhostUrl: string;
     createInterceptor: ({ session }: { session: Session }) => Promise<() => void>;
@@ -121,7 +155,12 @@ export function createHandler({
 
     // @see https://github.com/vercel/next.js/issues/64031#issuecomment-2078708340
     const config = require(path.join(dir, '.next', 'required-server-files.json')).config as NextConfig;
-    process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify({ ...config, ...nextOptions?.conf });
+    const persistent: PersistentCache | undefined = experimental_cacheDir
+        ? persistCache({ dir, cacheDir: resolveCacheDir(experimental_cacheDir) })
+        : undefined;
+    process.env.__NEXT_PRIVATE_STANDALONE_CONFIG = JSON.stringify(
+        standaloneConfig(config, nextOptions?.conf, persistent),
+    );
 
     const app = next(serverOptions) as NextServer;
 

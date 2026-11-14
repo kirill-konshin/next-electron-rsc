@@ -156,6 +156,34 @@ export async function POST(req: NextRequest) {
 }
 ```
 
+### Streaming and real-time updates
+
+For server-to-client updates use HTTP streaming or [Server-Sent Events](https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events) from a route handler (a `ReadableStream` in a `Response`) instead of WebSockets:
+
+- Cleaner browser integration: plain `fetch` / `EventSource`, with reconnects, proxies and auth cookies working as for any other request
+- No instrumentation: Next.js route handlers cannot accept a WebSocket upgrade, a WebSocket server needs a custom server or an instrumentation hook
+- Fully supported by the library: the response is handed to the page as soon as the headers are written, and the body streams while Next.js writes it, all in-process
+- WebSockets do not fit the model: the HTTP upgrade handshake needs a real socket, so a port would have to be opened, which this library avoids
+
+```ts
+// app/api/events/route.ts
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+    const encoder = new TextEncoder();
+    let timer: ReturnType<typeof setInterval>;
+
+    const stream = new ReadableStream({
+        start(controller) {
+            timer = setInterval(() => controller.enqueue(encoder.encode(`data: ${Date.now()}\n\n`)), 1000);
+        },
+        cancel: () => clearInterval(timer),
+    });
+
+    return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' } });
+}
+```
+
 ## Configure your Next.js in `next.config.ts`
 
 ```ts
@@ -174,6 +202,20 @@ if (process.env.NODE_ENV === 'development') delete nextConfig.output; // for HMR
 export default nextConfig;
 ```
 
+In production `createHandler` keeps Next.js from writing into the packaged app, which is read-only (an asar archive, a signed bundle): the ISR and fetch cache stays in memory (`experimental.isrFlushToDisk: false`) and images are served as they are (`images.unoptimized: true`, since the image optimizer's cache folder is fixed inside `.next`). Pass `conf` to `createHandler` to override either.
+
+### Persistent cache (experimental)
+
+Pass `experimental_cacheDir: true` to `createHandler` to keep the cache on disk in Electron's `userData` folder (`<userData>/next`), or a path of your own:
+
+```ts
+createHandler({ dev, dir, protocol, experimental_cacheDir: true });
+```
+
+- The ISR and fetch cache goes through a `cacheHandler` the library ships: Next.js's own file system cache, moved into the folder. Prerendered pages of the build are not read from the packaged app, they render once on first request. A `cacheHandler` in `conf` wins.
+- Images are optimized, and cached in `<cacheDir>/images`. The folder is fixed inside Next.js without an option, so the library redirects it through a Next.js internal (`ImageOptimizerCache`). If that internal changes, a warning is logged and images are served as they are.
+- Opt-in and may change: it depends on Next.js internals.
+
 ## Set up build
 
 I suggest to use Electron Builder to bundle the Electron app. Just add some configuration to `electron-builder.yml`:
@@ -183,7 +225,12 @@ Replace `%PACKAGENAME%` with what you have in `name` property in `package.json`.
 ### Electron Builder v26+
 
 ```yaml
-asar: false
+asar: true
+asarUnpack:
+    # native code cannot run from inside the archive; electron-builder unpacks it by itself only for dependencies, not for the standalone `node_modules` that come in through `files`
+    - '**/*.node'
+    - '**/node_modules/sharp/**'
+    - '**/node_modules/@img/**'
 
 files:
     - build

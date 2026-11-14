@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
     },
     serverExternalPackages: ['electron'],
     images: {
-        remotePatterns: [new URL('https://picsum.photos/**')],
+        remotePatterns: [new URL('https://placehold.co/**')],
     },
 };
 
